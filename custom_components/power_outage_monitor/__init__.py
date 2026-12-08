@@ -1,12 +1,19 @@
-"""Power Outage Monitor: tell real power cuts apart from mini PC reboots.
+"""Power Outage Monitor: tell real power cuts apart from device reboots.
 
 Logic: both the mini PC and the router expose an uptime sensor. Each uptime
-value is converted to a boot timestamp. When the mini PC boot timestamp moves
-forward by more than ``boot_delta`` seconds, the mini PC rebooted. If the mini
-PC and the router booted within ``window`` seconds of each other, everything
-lost power at the same time: it is a real power outage. Otherwise it is a mini
-PC only reboot (update, manual restart, crash). A restart of Home Assistant
-alone changes neither boot timestamp and is therefore ignored.
+value is converted to a boot timestamp. When a boot timestamp moves forward by
+more than ``boot_delta`` seconds, that device rebooted:
+
+- mini PC rebooted and router booted within ``window`` seconds of it:
+  everything lost power at the same time, it is a real power outage;
+- mini PC rebooted but the router did not: mini PC only reboot (update,
+  manual restart, crash);
+- router rebooted but the mini PC did not: router only reboot.
+
+A restart of Home Assistant alone changes neither boot timestamp and is
+therefore ignored. A check 45 s after HA starts catches reboots that happened
+while HA itself was down (e.g. during a power cut). State is persisted with
+HA ``Store`` and survives restarts and power cuts.
 """
 
 from __future__ import annotations
@@ -36,6 +43,7 @@ from .const import (
     DOMAIN,
     EVENT_OUTAGE,
     EVENT_PC_REBOOT,
+    EVENT_ROUTER_REBOOT,
     MAX_EVENTS,
 )
 
@@ -122,6 +130,12 @@ def state_to_boot_epoch(state: State | None, now: datetime) -> float | None:
     return None
 
 
+def _iso(epoch: float | None) -> str | None:
+    if epoch is None:
+        return None
+    return datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat()
+
+
 class OutageTracker:
     """Tracks mini PC and router boots and classifies reboot events."""
 
@@ -136,10 +150,13 @@ class OutageTracker:
         self.store = Store(hass, STORE_VERSION, f"{DOMAIN}_{entry.entry_id}")
         self.data: dict = {
             "last_boot_pc": None,
+            "last_boot_router": None,
             "last_seen": None,
+            "last_seen_router": None,
             "events": [],
             "outage_count": 0,
             "pc_reboot_count": 0,
+            "router_reboot_count": 0,
         }
         self._unsubs: list = []
         self._listeners: list = []
@@ -172,6 +189,10 @@ class OutageTracker:
         if asyncio.iscoroutine(result):
             await result
 
+    def _push_event(self, event: dict) -> None:
+        self.data["events"].insert(0, event)
+        self.data["events"] = self.data["events"][:MAX_EVENTS]
+
     def last_event(self, event_type: str | None = None) -> dict | None:
         """Return the most recent event, optionally filtered by type."""
         for event in self.data["events"]:
@@ -191,7 +212,12 @@ class OutageTracker:
                     self.data[key] = saved[key]
         self._unsubs.append(
             async_track_state_change_event(
-                self.hass, [self.pc_entity], self._async_pc_state_changed
+                self.hass, [self.pc_entity], self._async_sensor_changed
+            )
+        )
+        self._unsubs.append(
+            async_track_state_change_event(
+                self.hass, [self.router_entity], self._async_sensor_changed
             )
         )
         self._unsubs.append(
@@ -213,83 +239,84 @@ class OutageTracker:
     # detection
     # ------------------------------------------------------------------
     @callback
-    def _async_pc_state_changed(self, event: Event) -> None:
-        now = dt_util.utcnow()
-        boot_pc = self._boot_pc(now)
-        if boot_pc is None:
-            return
-        self.hass.async_create_task(self._async_check_boot(boot_pc, now))
+    def _async_sensor_changed(self, event: Event) -> None:
+        # Light check on every sensor change (duration sensors tick every
+        # second): only register an event, never save here.
+        self.hass.async_create_task(self._async_light_check(dt_util.utcnow()))
 
     @callback
     def _async_heartbeat(self, now: datetime) -> None:
-        self.hass.async_create_task(self._async_heartbeat_task(now))
+        self.hass.async_create_task(self._async_evaluate(now, persist=True))
 
     @callback
     def _async_startup_check(self, now: datetime) -> None:
-        self.hass.async_create_task(self._async_startup_check_task(now))
+        self.hass.async_create_task(self._async_evaluate(now, persist=True))
 
-    async def _async_check_boot(self, boot_pc: float, now: datetime) -> None:
-        """React to a mini PC sensor change: detect a reboot if boot moved."""
-        if (
-            self.data["last_boot_pc"] is not None
-            and boot_pc - self.data["last_boot_pc"] > self.boot_delta
-        ):
-            await self._async_register_event(boot_pc, now)
+    def _moved(self, boot: float | None, last: float | None) -> bool:
+        return (
+            boot is not None
+            and last is not None
+            and boot - last > self.boot_delta
+        )
 
-    async def _async_heartbeat_task(self, now: datetime) -> None:
+    async def _async_light_check(self, now: datetime) -> None:
         boot_pc = self._boot_pc(now)
-        if boot_pc is None:
+        boot_router = self._boot_router(now)
+        if self._moved(boot_pc, self.data["last_boot_pc"]):
+            await self._async_register_pc_event(boot_pc, boot_router, now)
+        elif self._moved(boot_router, self.data["last_boot_router"]):
+            await self._async_register_router_event(boot_router, boot_pc, now)
+
+    async def _async_evaluate(self, now: datetime, persist: bool) -> None:
+        """Full evaluation: register events and refresh bookkeeping."""
+        boot_pc = self._boot_pc(now)
+        boot_router = self._boot_router(now)
+        if self._moved(boot_pc, self.data["last_boot_pc"]):
+            await self._async_register_pc_event(boot_pc, boot_router, now)
             return
-        if self.data["last_boot_pc"] is None:
+        if self._moved(boot_router, self.data["last_boot_router"]):
+            await self._async_register_router_event(boot_router, boot_pc, now)
+            return
+        changed = False
+        if boot_pc is not None and (
+            self.data["last_boot_pc"] is None
+            or abs(boot_pc - self.data["last_boot_pc"]) > 1
+        ):
             self.data["last_boot_pc"] = boot_pc
-        elif boot_pc - self.data["last_boot_pc"] > self.boot_delta:
-            await self._async_register_event(boot_pc, now)
-            return
+            changed = True
+        if boot_router is not None and (
+            self.data["last_boot_router"] is None
+            or abs(boot_router - self.data["last_boot_router"]) > 1
+        ):
+            self.data["last_boot_router"] = boot_router
+            changed = True
         self.data["last_seen"] = now.timestamp()
-        await self._async_save()
+        self.data["last_seen_router"] = now.timestamp()
+        if persist or changed:
+            await self._async_save()
         self._notify()
 
-    async def _async_startup_check_task(self, now: datetime) -> None:
-        """Catch a reboot that happened while Home Assistant was down."""
-        boot_pc = self._boot_pc(now)
-        if boot_pc is None:
-            return
-        if (
-            self.data["last_boot_pc"] is not None
-            and boot_pc - self.data["last_boot_pc"] > self.boot_delta
-        ):
-            await self._async_register_event(boot_pc, now)
-        else:
-            self.data["last_boot_pc"] = boot_pc
-            self.data["last_seen"] = now.timestamp()
-            await self._async_save()
-            self._notify()
-
-    async def _async_register_event(self, boot_pc: float, now: datetime) -> None:
-        """Classify and persist a mini PC reboot as outage or PC reboot."""
-        boot_router = self._boot_router(now)
+    async def _async_register_pc_event(
+        self, boot_pc: float, boot_router: float | None, now: datetime
+    ) -> None:
+        """Classify a mini PC reboot as power outage or mini PC only reboot."""
         is_outage = boot_router is not None and abs(boot_pc - boot_router) <= self.window
         last_seen = self.data.get("last_seen")
         event = {
             "type": EVENT_OUTAGE if is_outage else EVENT_PC_REBOOT,
             "detected_at": now.isoformat(),
-            "boot_pc": datetime.fromtimestamp(boot_pc, tz=timezone.utc).isoformat(),
-            "boot_router": (
-                datetime.fromtimestamp(boot_router, tz=timezone.utc).isoformat()
-                if boot_router is not None
-                else None
-            ),
-            "start_estimate": (
-                datetime.fromtimestamp(last_seen, tz=timezone.utc).isoformat()
-                if last_seen
-                else None
-            ),
+            "boot_pc": _iso(boot_pc),
+            "boot_router": _iso(boot_router),
+            "start_estimate": _iso(last_seen),
             "duration_estimate_s": round(boot_pc - last_seen) if last_seen else None,
         }
-        self.data["events"].insert(0, event)
-        self.data["events"] = self.data["events"][:MAX_EVENTS]
+        self._push_event(event)
         if is_outage:
             self.data["outage_count"] += 1
+            if boot_router is not None:
+                # Both devices booted together: consume the router boot too,
+                # so it is not counted again as a router only reboot.
+                self.data["last_boot_router"] = boot_router
         else:
             self.data["pc_reboot_count"] += 1
         self.data["last_boot_pc"] = boot_pc
@@ -301,6 +328,32 @@ class OutageTracker:
             event["type"],
             event["boot_pc"],
             event["boot_router"],
+        )
+
+    async def _async_register_router_event(
+        self, boot_router: float, boot_pc: float | None, now: datetime
+    ) -> None:
+        """Record a router only reboot (router update, manual restart...)."""
+        last_seen = self.data.get("last_seen_router")
+        event = {
+            "type": EVENT_ROUTER_REBOOT,
+            "detected_at": now.isoformat(),
+            "boot_router": _iso(boot_router),
+            "boot_pc": _iso(boot_pc),
+            "start_estimate": _iso(last_seen),
+            "duration_estimate_s": round(boot_router - last_seen) if last_seen else None,
+        }
+        self._push_event(event)
+        self.data["router_reboot_count"] += 1
+        self.data["last_boot_router"] = boot_router
+        self.data["last_seen_router"] = now.timestamp()
+        await self._async_save()
+        self._notify()
+        _LOGGER.info(
+            "Power Outage Monitor: event=%s boot_router=%s boot_pc=%s",
+            event["type"],
+            event["boot_router"],
+            event["boot_pc"],
         )
 
 

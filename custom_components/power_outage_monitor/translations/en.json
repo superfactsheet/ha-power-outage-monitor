@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Power Outage Monitor",
-        "description": "Watch two uptime sensors (mini PC and router) to tell real power outages apart from mini PC reboots.",
+        "description": "Watch two uptime sensors (mini PC and router) to tell real power outages apart from device reboots.",
         "data": {
           "name": "Name",
           "pc_sensor": "Mini PC uptime sensor",
@@ -35,6 +35,9 @@
       },
       "pc_reboot_count": {
         "name": "Mini PC reboot count"
+      },
+      "router_reboot_count": {
+        "name": "Router reboot count"
       }
     }
   }

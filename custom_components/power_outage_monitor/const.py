@@ -13,3 +13,4 @@ MAX_EVENTS = 100
 
 EVENT_OUTAGE = "outage"
 EVENT_PC_REBOOT = "pc_reboot"
+EVENT_ROUTER_REBOOT = "router_reboot"

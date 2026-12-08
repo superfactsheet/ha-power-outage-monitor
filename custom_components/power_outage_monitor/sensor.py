@@ -32,6 +32,7 @@ async def async_setup_entry(
             LastOutageDurationSensor(tracker),
             OutageCountSensor(tracker),
             PcRebootCountSensor(tracker),
+            RouterRebootCountSensor(tracker),
         ]
     )
 
@@ -134,3 +135,20 @@ class PcRebootCountSensor(_TrackerSensor):
     def native_value(self) -> int:
         """Return the mini PC reboot count."""
         return self._tracker.data["pc_reboot_count"]
+
+
+class RouterRebootCountSensor(_TrackerSensor):
+    """Total number of detected router only reboots."""
+
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+
+    def __init__(self, tracker: OutageTracker) -> None:
+        """Initialize the sensor."""
+        super().__init__(
+            tracker, "router_reboot_count", "router_reboot_count", "mdi:router-wireless"
+        )
+
+    @property
+    def native_value(self) -> int:
+        """Return the router reboot count."""
+        return self._tracker.data["router_reboot_count"]

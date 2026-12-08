@@ -1,6 +1,6 @@
 # Power Outage Monitor
 
-Home Assistant custom integration that lists **all power outages** and tells them apart from **mini PC reboots** (updates, manual restarts), using only two uptime sensors:
+Home Assistant custom integration that lists **all power outages** and tells them apart from **device reboots** (mini PC updates/restarts, router reboots), using only two uptime sensors:
 
 - the mini PC uptime sensor (e.g. `sensor.192_168_0_9_uptime`)
 - the router uptime sensor (e.g. `sensor.archer_ax53_temps_de_fonctionnement`)
@@ -8,10 +8,11 @@ Home Assistant custom integration that lists **all power outages** and tells the
 ## How it works
 
 1. Each uptime sensor value is converted into a **boot timestamp** (the integration handles timestamp sensors, duration-in-seconds sensors, `HH:MM:SS` and `X days, HH:MM:SS` formats).
-2. Every 60 s (and on every change of the mini PC sensor) the mini PC boot timestamp is compared with the previous one. If it moved forward by more than **boot delta** (default 60 s), the mini PC rebooted.
+2. Every 60 s (and on every change of either sensor) each boot timestamp is compared with the previous one. If it moved forward by more than **boot delta** (default 60 s), that device rebooted.
 3. The reboot is classified:
-   - **Power outage** if the router booted within **window** seconds of the mini PC (default 1800 s): both devices lost power at the same time.
-   - **Mini PC reboot** otherwise (update, manual restart, crash).
+   - **Power outage** if the mini PC rebooted and the router booted within **window** seconds of it (default 1800 s): both devices lost power at the same time.
+   - **Mini PC reboot** if only the mini PC rebooted (update, manual restart, crash).
+   - **Router reboot** if only the router rebooted (router update, manual restart).
 4. A check 45 s after Home Assistant starts catches reboots that happened while HA itself was down (e.g. during a power cut).
 5. A restart of Home Assistant alone changes neither boot timestamp, so it is ignored.
 6. State is persisted with HA `Store` and survives restarts and power cuts (last 100 events kept).
@@ -26,7 +27,7 @@ Home Assistant custom integration that lists **all power outages** and tells the
 
 ### Via the Home Assistant Marketplace (recommended, HA 2026.11+)
 
-1. Create a **release `v1.0.0`** on this repository (Releases > Draft a new release, tag `v1.0.0`) so the Marketplace can detect the version.
+1. Create a **release** on this repository (Releases > Draft a new release, tag `v1.1.0`) so the Marketplace can detect the version.
 2. In HA: **Settings > Devices & Services > Marketplace > ⋮ (top right) > Custom repositories**, add `https://github.com/superfactsheet/ha-power-outage-monitor` with category **Integration**.
 3. Install **Power Outage Monitor**, then **restart Home Assistant**.
 
@@ -38,6 +39,10 @@ Home Assistant custom integration that lists **all power outages** and tells the
 ### Manual
 
 Copy `custom_components/power_outage_monitor/` into your `config/custom_components/` folder and restart HA.
+
+### Update from 1.0.0
+
+Upload the new files over the old ones (or reinstall via the Marketplace after publishing release `v1.1.0`), restart HA. Your counters and history are preserved.
 
 ## Configuration
 
@@ -55,11 +60,12 @@ Copy `custom_components/power_outage_monitor/` into your `config/custom_componen
 
 | Entity | Type | Description |
 | --- | --- | --- |
-| `binary_sensor.<name>_recent_power_outage` | binary sensor (problem) | ON for 60 s after each power outage; attributes: `total_coupures`, `total_redemarrages_pc`, `derniere_coupure*`, `historique` (last 10 events) |
+| `binary_sensor.<name>_recent_power_outage` | binary sensor (problem) | ON for 60 s after each power outage; attributes: `total_coupures`, `total_redemarrages_pc`, `total_redemarrages_routeur`, `derniere_coupure*`, `historique` (last 10 events) |
 | `sensor.<name>_last_outage_start` | timestamp | estimated start of the last outage |
 | `sensor.<name>_last_outage_duration` | duration (min) | estimated duration of the last outage |
 | `sensor.<name>_power_outage_count` | counter | total power outages |
 | `sensor.<name>_mini_pc_reboot_count` | counter | total mini PC only reboots |
+| `sensor.<name>_router_reboot_count` | counter | total router only reboots (since v1.1.0) |
 
 ## Dashboard example
 
@@ -73,17 +79,23 @@ cards:
       - sensor.power_outage_monitor_last_outage_duration
       - sensor.power_outage_monitor_power_outage_count
       - sensor.power_outage_monitor_mini_pc_reboot_count
+      - sensor.power_outage_monitor_router_reboot_count
   - type: history-graph
     entities:
       - binary_sensor.power_outage_monitor_recent_power_outage
     hours_to_show: 168
 ```
 
+## Changelog
+
+- **v1.1.0**: added router only reboot detection and the `router_reboot_count` sensor plus the `total_redemarrages_routeur` attribute.
+- **v1.0.0**: initial release. Power outage vs mini PC reboot classification, 4 sensors, 1 problem binary sensor, EN/FR translations.
+
 ## Notes
 
-- The outage start/duration are **estimates**: the start is the last moment HA saw the mini PC alive before the gap, and the duration runs until the mini PC booted again.
+- The outage start/duration are **estimates**: the start is the last moment HA saw the device alive before the gap, and the duration runs until it booted again.
 - Events are stored in `.storage/power_outage_monitor_<entry_id>`; the recorder history of the sensors is purged like any other entity (default 10 days).
 
 ## Français
 
-Voir la section "How it works" ci-dessus : l'intégration distingue les vraies coupures de courant (PC et routeur redémarrés en même temps) des redémarrages seuls du mini PC. Installation via le Marketplace HA (dépôt personnalisé) ou HACS, puis redémarrage de HA et ajout de l'intégration avec les deux capteurs d'uptime.
+L'intégration distingue les vraies coupures de courant (PC et routeur redémarrés en même temps) des redémarrages seuls du mini PC ou du routeur. Installation via le Marketplace HA (dépôt personnalisé) ou HACS, puis redémarrage de HA et ajout de l'intégration avec les deux capteurs d'uptime.
