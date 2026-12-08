@@ -24,6 +24,7 @@ import logging
 import re
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant import issues as ir
 from homeassistant.core import Event, HomeAssistant, State, callback
 from homeassistant.helpers.event import (
     async_call_later,
@@ -362,6 +363,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     tracker = OutageTracker(hass, entry)
     await tracker.async_setup()
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = tracker
+    if not tracker.data.get("dashboard_issue_shown"):
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            "dashboard_example",
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            learn_more_url=(
+                "https://github.com/superfactsheet/ha-power-outage-monitor"
+                "/blob/main/examples/dashboard.yaml"
+            ),
+            translation_key="dashboard_example",
+        )
+        tracker.data["dashboard_issue_shown"] = True
+        await tracker._async_save()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 

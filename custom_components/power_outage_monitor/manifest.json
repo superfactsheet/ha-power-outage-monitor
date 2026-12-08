@@ -1,11 +1,13 @@
 {
   "domain": "power_outage_monitor",
   "name": "Power Outage Monitor",
-  "codeowners": ["@superfactsheet"],
+  "codeowners": [
+    "@superfactsheet"
+  ],
   "config_flow": true,
   "documentation": "https://github.com/superfactsheet/ha-power-outage-monitor",
   "integration_type": "service",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/superfactsheet/ha-power-outage-monitor/issues",
-  "version": "1.1.0"
+  "version": "1.2.0"
 }

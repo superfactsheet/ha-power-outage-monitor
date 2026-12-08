@@ -69,9 +69,6 @@ Upload the new files over the old ones (or reinstall via the Marketplace after p
 
 ## Dashboard example
 
-A ready-to-use dashboard is available in [examples/dashboard.yaml](examples/dashboard.yaml): create a dashboard in HA, open the raw YAML editor (⋮ menu) and paste its content. Entity IDs below assume a French system language; check yours in Developer tools > States.
-
-
 ```yaml
 type: vertical-stack
 cards:
@@ -91,6 +88,7 @@ cards:
 
 ## Changelog
 
+- **v1.2.0**: bundles `examples/dashboard.yaml` in the release and shows a Repairs issue with a direct link to it after setup. No behavior change.
 - **v1.1.0**: added router only reboot detection and the `router_reboot_count` sensor plus the `total_redemarrages_routeur` attribute.
 - **v1.0.0**: initial release. Power outage vs mini PC reboot classification, 4 sensors, 1 problem binary sensor, EN/FR translations.
 

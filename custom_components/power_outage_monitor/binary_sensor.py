@@ -48,7 +48,7 @@ class OutageProblemBinarySensor(BinarySensorEntity):
             identifiers={(DOMAIN, tracker.entry.entry_id)},
             name=tracker.entry.title,
             manufacturer="superfactsheet",
-            sw_version="1.1.0",
+            sw_version="1.2.0",
         )
         self._outage_until = 0.0
 

@@ -40,5 +40,11 @@
         "name": "Nombre de redémarrages du routeur"
       }
     }
+  },
+  "issues": {
+    "dashboard_example": {
+      "title": "Tableau de bord prêt à l'emploi disponible",
+      "description": "Un tableau de bord Lovelace au format YAML pour visualiser coupures et redémarrages est inclus dans ce dépôt : examples/dashboard.yaml. Créez un tableau de bord dans Home Assistant, ouvrez l'éditeur de configuration brut (menu ⋮) et collez son contenu. Les entity_id supposent un système en français ; vérifiez les vôtres dans Outils de développement > États."
+    }
   }
 }

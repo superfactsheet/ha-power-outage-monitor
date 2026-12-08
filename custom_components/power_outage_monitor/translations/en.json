@@ -40,5 +40,11 @@
         "name": "Router reboot count"
       }
     }
+  },
+  "issues": {
+    "dashboard_example": {
+      "title": "Ready-made dashboard available",
+      "description": "A Lovelace dashboard YAML for visualizing outages and reboots ships with this repository at examples/dashboard.yaml. Create a dashboard in Home Assistant, open the raw YAML editor (⋮ menu) and paste its content. Entity IDs assume a French system language; verify yours in Developer tools > States."
+    }
   }
 }
