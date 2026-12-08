@@ -69,6 +69,9 @@ Upload the new files over the old ones (or reinstall via the Marketplace after p
 
 ## Dashboard example
 
+A ready-to-use dashboard is available in [examples/dashboard.yaml](examples/dashboard.yaml): create a dashboard in HA, open the raw YAML editor (⋮ menu) and paste its content. Entity IDs below assume a French system language; check yours in Developer tools > States.
+
+
 ```yaml
 type: vertical-stack
 cards:
