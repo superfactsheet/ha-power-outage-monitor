@@ -88,6 +88,7 @@ cards:
 
 ## Changelog
 
+- **v1.2.1**: fix Repairs issue import for HA 2026.11+ (`homeassistant.helpers.issue_registry` instead of the removed `homeassistant.issues`).
 - **v1.2.0**: bundles `examples/dashboard.yaml` in the release and shows a Repairs issue with a direct link to it after setup. No behavior change.
 - **v1.1.0**: added router only reboot detection and the `router_reboot_count` sensor plus the `total_redemarrages_routeur` attribute.
 - **v1.0.0**: initial release. Power outage vs mini PC reboot classification, 4 sensors, 1 problem binary sensor, EN/FR translations.

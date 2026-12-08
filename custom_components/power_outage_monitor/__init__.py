@@ -24,7 +24,7 @@ import logging
 import re
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant import issues as ir
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.core import Event, HomeAssistant, State, callback
 from homeassistant.helpers.event import (
     async_call_later,
