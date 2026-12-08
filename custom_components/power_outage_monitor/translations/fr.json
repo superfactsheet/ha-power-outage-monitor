@@ -1,1 +1,50 @@
-[object Object]
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Power Outage Monitor",
+        "description": "Surveille deux capteurs d'uptime (mini PC et routeur) pour distinguer les vraies coupures de courant des redémarrages des appareils. Le début et la durée de la coupure sont calculés depuis les informations du mini PC (dernier heartbeat avant la coupure + boot du PC), et une coupure n'est confirmée que lorsque l'uptime du routeur fait un rollback dans la fenêtre.",
+        "data": {
+          "name": "Nom",
+          "pc_sensor": "Capteur d'uptime du mini PC",
+          "router_sensor": "Capteur d'uptime du routeur",
+          "window_seconds": "Fenêtre de coupure de courant (secondes)",
+          "boot_delta_seconds": "Seuil de changement de boot (secondes)"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Cette paire de capteurs est déjà configurée."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "problem": {
+        "name": "Coupure de courant récente"
+      }
+    },
+    "sensor": {
+      "last_outage_start": {
+        "name": "Début de la dernière coupure"
+      },
+      "last_outage_duration": {
+        "name": "Durée de la dernière coupure"
+      },
+      "outage_count": {
+        "name": "Nombre de coupures de courant"
+      },
+      "pc_reboot_count": {
+        "name": "Nombre de redémarrages du mini PC"
+      },
+      "router_reboot_count": {
+        "name": "Nombre de redémarrages du routeur"
+      }
+    }
+  },
+  "issues": {
+    "dashboard_example": {
+      "title": "Tableau de bord prêt à l'emploi disponible",
+      "description": "Un tableau de bord Lovelace au format YAML pour visualiser coupures et redémarrages est inclus dans ce dépôt : examples/dashboard.yaml. Créez un tableau de bord dans Home Assistant, ouvrez l'éditeur de configuration brut (menu ⋮) et collez son contenu. Les entity_id supposent un système en français ; vérifiez les vôtres dans Outils de développement > États."
+    }
+  }
+}
