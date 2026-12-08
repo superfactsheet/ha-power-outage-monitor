@@ -88,6 +88,7 @@ cards:
 
 ## Changelog
 
+- **v1.3.0**: deferred classification. If the router sensor reading is missing or stale when the PC boots (e.g. HA just started after a power cut and the router has not reconnected yet), the event is kept pending and reclassified as a power outage as soon as the router reading comes back within the window (timeout 1 h). Fixes real outages being misclassified as PC reboots when the router takes time to reconnect.
 - **v1.2.1**: fix Repairs issue import for HA 2026.11+ (`homeassistant.helpers.issue_registry` instead of the removed `homeassistant.issues`).
 - **v1.2.0**: bundles `examples/dashboard.yaml` in the release and shows a Repairs issue with a direct link to it after setup. No behavior change.
 - **v1.1.0**: added router only reboot detection and the `router_reboot_count` sensor plus the `total_redemarrages_routeur` attribute.

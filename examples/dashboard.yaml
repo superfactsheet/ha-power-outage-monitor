@@ -5,7 +5,7 @@ views:
       - type: conditional
         conditions:
           - condition: state
-            entity: binary_sensor.power_outage_monitor_recent_power_outage
+            entity: binary_sensor.power_outage_monitor_coupure_de_courant_recente
             state: "on"
         card:
           type: markdown
@@ -13,22 +13,22 @@ views:
       - type: entities
         title: État actuel
         entities:
-          - binary_sensor.power_outage_monitor_recent_power_outage
-          - sensor.power_outage_monitor_last_outage_start
-          - sensor.power_outage_monitor_last_outage_duration
-          - sensor.power_outage_monitor_power_outage_count
-          - sensor.power_outage_monitor_mini_pc_reboot_count
-          - sensor.power_outage_monitor_router_reboot_count
+          - binary_sensor.power_outage_monitor_coupure_de_courant_recente
+          - sensor.power_outage_monitor_debut_de_la_derniere_coupure
+          - sensor.power_outage_monitor_duree_de_la_derniere_coupure
+          - sensor.power_outage_monitor_nombre_de_coupures_de_courant
+          - sensor.power_outage_monitor_nombre_de_redemarrages_du_mini_pc
+          - sensor.power_outage_monitor_nombre_de_redemarrages_du_routeur
       - type: markdown
         title: Dernière coupure de courant
         content: |-
-          {% set b = 'binary_sensor.power_outage_monitor_recent_power_outage' %}
+          {% set b = 'binary_sensor.power_outage_monitor_coupure_de_courant_recente' %}
           {% set d = state_attr(b, 'derniere_coupure') %}
           {% if d %}
           - **Détectée le :** {{ d }}
           - **Boot du mini PC :** {{ state_attr(b, 'derniere_coupure_boot_pc') }}
           - **Boot du routeur :** {{ state_attr(b, 'derniere_coupure_boot_routeur') }}
-          - **Durée estimée :** {{ states('sensor.power_outage_monitor_last_outage_duration') }} min
+          - **Durée estimée :** {{ states('sensor.power_outage_monitor_duree_de_la_derniere_coupure') }} min
           - **Total coupures :** {{ state_attr(b, 'total_coupures') }} | **Redémarrages mini PC :** {{ state_attr(b, 'total_redemarrages_pc') }} | **Redémarrages routeur :** {{ state_attr(b, 'total_redemarrages_routeur') }}
           {% else %}
           Aucune coupure de courant enregistrée pour le moment.
@@ -37,13 +37,13 @@ views:
         title: Impulsions de coupure (7 derniers jours)
         hours_to_show: 168
         entities:
-          - binary_sensor.power_outage_monitor_recent_power_outage
+          - binary_sensor.power_outage_monitor_coupure_de_courant_recente
   - title: Historique
     cards:
       - type: markdown
         title: Historique des 10 derniers événements
         content: |-
-          {% set h = state_attr('binary_sensor.power_outage_monitor_recent_power_outage', 'historique') %}
+          {% set h = state_attr('binary_sensor.power_outage_monitor_coupure_de_courant_recente', 'historique') %}
           {% if h %}
           | Détecté le | Type | Boot mini PC | Boot routeur | Durée estimée |
           | --- | --- | --- | --- | --- |
@@ -57,11 +57,11 @@ views:
         title: Compteurs (7 derniers jours)
         hours_to_show: 168
         entities:
-          - sensor.power_outage_monitor_power_outage_count
-          - sensor.power_outage_monitor_mini_pc_reboot_count
-          - sensor.power_outage_monitor_router_reboot_count
+          - sensor.power_outage_monitor_nombre_de_coupures_de_courant
+          - sensor.power_outage_monitor_nombre_de_redemarrages_du_mini_pc
+          - sensor.power_outage_monitor_nombre_de_redemarrages_du_routeur
       - type: history-graph
         title: Durée estimée des coupures (7 derniers jours)
         hours_to_show: 168
         entities:
-          - sensor.power_outage_monitor_last_outage_duration
+          - sensor.power_outage_monitor_duree_de_la_derniere_coupure

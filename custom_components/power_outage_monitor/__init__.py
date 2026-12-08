@@ -10,10 +10,16 @@ more than ``boot_delta`` seconds, that device rebooted:
   manual restart, crash);
 - router rebooted but the mini PC did not: router only reboot.
 
+Deferred classification: right after a power cut, Home Assistant starts with
+the mini PC while the router may not be reachable yet, so the router uptime
+sensor still shows a stale reading. In that case the mini PC event is kept
+pending and reclassified once the router sensor updates (if the router boot
+falls within ``window`` of the mini PC boot, it is a power outage). A pending
+event is finalized as a mini PC reboot after ``PENDING_TIMEOUT_SECONDS``.
+
 A restart of Home Assistant alone changes neither boot timestamp and is
-therefore ignored. A check 45 s after HA starts catches reboots that happened
-while HA itself was down (e.g. during a power cut). State is persisted with
-HA ``Store`` and survives restarts and power cuts.
+therefore ignored. State is persisted with HA ``Store`` and survives restarts
+and power cuts.
 """
 
 from __future__ import annotations
@@ -24,8 +30,8 @@ import logging
 import re
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.helpers import issue_registry as ir
 from homeassistant.core import Event, HomeAssistant, State, callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import (
     async_call_later,
     async_track_state_change_event,
@@ -46,6 +52,7 @@ from .const import (
     EVENT_PC_REBOOT,
     EVENT_ROUTER_REBOOT,
     MAX_EVENTS,
+    PENDING_TIMEOUT_SECONDS,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -155,6 +162,7 @@ class OutageTracker:
             "last_seen": None,
             "last_seen_router": None,
             "events": [],
+            "pending": None,
             "outage_count": 0,
             "pc_reboot_count": 0,
             "router_reboot_count": 0,
@@ -170,6 +178,15 @@ class OutageTracker:
 
     def _boot_router(self, now: datetime) -> float | None:
         return state_to_boot_epoch(self.hass.states.get(self.router_entity), now)
+
+    def _router_reading_fresh(self, boot_pc: float) -> bool:
+        """True if the router sensor was updated after the given PC boot.
+
+        A restored/stale state has an old ``last_updated``, meaning the router
+        was not reachable when the PC booted (typical right after a power cut).
+        """
+        state = self.hass.states.get(self.router_entity)
+        return state is not None and state.last_updated.timestamp() > boot_pc
 
     def subscribe(self, listener) -> callable:
         """Subscribe to data updates; returns an unsubscribe callable."""
@@ -200,6 +217,9 @@ class OutageTracker:
             if event_type is None or event["type"] == event_type:
                 return event
         return None
+
+    def _moved(self, boot: float | None, last: float | None) -> bool:
+        return boot is not None and last is not None and boot - last > self.boot_delta
 
     # ------------------------------------------------------------------
     # lifecycle
@@ -242,7 +262,7 @@ class OutageTracker:
     @callback
     def _async_sensor_changed(self, event: Event) -> None:
         # Light check on every sensor change (duration sensors tick every
-        # second): only register an event, never save here.
+        # second): only register/resolve events, never save here.
         self.hass.async_create_task(self._async_light_check(dt_util.utcnow()))
 
     @callback
@@ -253,29 +273,30 @@ class OutageTracker:
     def _async_startup_check(self, now: datetime) -> None:
         self.hass.async_create_task(self._async_evaluate(now, persist=True))
 
-    def _moved(self, boot: float | None, last: float | None) -> bool:
-        return (
-            boot is not None
-            and last is not None
-            and boot - last > self.boot_delta
-        )
-
     async def _async_light_check(self, now: datetime) -> None:
+        if await self._async_check_pending(now):
+            return
         boot_pc = self._boot_pc(now)
         boot_router = self._boot_router(now)
         if self._moved(boot_pc, self.data["last_boot_pc"]):
-            await self._async_register_pc_event(boot_pc, boot_router, now)
-        elif self._moved(boot_router, self.data["last_boot_router"]):
+            await self._async_handle_pc_boot(boot_pc, now)
+        elif self.data.get("pending") is None and self._moved(
+            boot_router, self.data["last_boot_router"]
+        ):
             await self._async_register_router_event(boot_router, boot_pc, now)
 
     async def _async_evaluate(self, now: datetime, persist: bool) -> None:
-        """Full evaluation: register events and refresh bookkeeping."""
+        """Full evaluation: resolve pending events, register events, bookkeep."""
+        if await self._async_check_pending(now):
+            return
         boot_pc = self._boot_pc(now)
         boot_router = self._boot_router(now)
         if self._moved(boot_pc, self.data["last_boot_pc"]):
-            await self._async_register_pc_event(boot_pc, boot_router, now)
+            await self._async_handle_pc_boot(boot_pc, now)
             return
-        if self._moved(boot_router, self.data["last_boot_router"]):
+        if self.data.get("pending") is None and self._moved(
+            boot_router, self.data["last_boot_router"]
+        ):
             await self._async_register_router_event(boot_router, boot_pc, now)
             return
         changed = False
@@ -297,22 +318,94 @@ class OutageTracker:
             await self._async_save()
         self._notify()
 
-    async def _async_register_pc_event(
-        self, boot_pc: float, boot_router: float | None, now: datetime
+    # ------------------------------------------------------------------
+    # event handling
+    # ------------------------------------------------------------------
+    async def _async_handle_pc_boot(self, boot_pc: float, now: datetime) -> None:
+        """A mini PC boot moved: classify now or defer if router is stale."""
+        existing = self.data.get("pending")
+        if existing and existing.get("boot_pc_epoch") != boot_pc:
+            # A previous pending event never resolved: close it as PC reboot.
+            await self._async_finalize_pc_event(
+                existing["boot_pc_epoch"],
+                self._boot_router(now),
+                now,
+                EVENT_PC_REBOOT,
+                detected_at=existing.get("detected_at"),
+            )
+        boot_router = self._boot_router(now)
+        if boot_router is not None and abs(boot_pc - boot_router) <= self.window:
+            await self._async_finalize_pc_event(boot_pc, boot_router, now, EVENT_OUTAGE)
+            return
+        if boot_router is not None and self._router_reading_fresh(boot_pc):
+            # Router reading is up to date and the router did not boot with
+            # the PC: plain mini PC reboot.
+            await self._async_finalize_pc_event(boot_pc, boot_router, now, EVENT_PC_REBOOT)
+            return
+        # Router reading missing or stale (HA just started after a power cut
+        # and the router has not reconnected yet): defer classification.
+        last_seen = self.data.get("last_seen")
+        self.data["pending"] = {
+            "boot_pc": _iso(boot_pc),
+            "boot_pc_epoch": boot_pc,
+            "detected_at": now.isoformat(),
+            "detected_epoch": now.timestamp(),
+            "boot_router": _iso(boot_router),
+            "start_estimate": _iso(last_seen),
+        }
+        self.data["last_boot_pc"] = boot_pc
+        self.data["last_seen"] = now.timestamp()
+        await self._async_save()
+        self._notify()
+        _LOGGER.info(
+            "Power Outage Monitor: PC boot at %s kept pending (router reading missing/stale)",
+            _iso(boot_pc),
+        )
+
+    async def _async_check_pending(self, now: datetime) -> bool:
+        """Resolve a pending mini PC event once the router reading is usable."""
+        pending = self.data.get("pending")
+        if not pending or pending.get("boot_pc_epoch") is None:
+            return False
+        boot_pc = pending["boot_pc_epoch"]
+        boot_router = self._boot_router(now)
+        if boot_router is not None and abs(boot_pc - boot_router) <= self.window:
+            await self._async_finalize_pc_event(
+                boot_pc, boot_router, now, EVENT_OUTAGE, detected_at=pending.get("detected_at")
+            )
+            return True
+        if boot_router is not None and self._router_reading_fresh(boot_pc):
+            await self._async_finalize_pc_event(
+                boot_pc, boot_router, now, EVENT_PC_REBOOT, detected_at=pending.get("detected_at")
+            )
+            return True
+        if now.timestamp() - pending.get("detected_epoch", now.timestamp()) > PENDING_TIMEOUT_SECONDS:
+            await self._async_finalize_pc_event(
+                boot_pc, boot_router, now, EVENT_PC_REBOOT, detected_at=pending.get("detected_at")
+            )
+            return True
+        return False
+
+    async def _async_finalize_pc_event(
+        self,
+        boot_pc: float,
+        boot_router: float | None,
+        now: datetime,
+        event_type: str,
+        detected_at: str | None = None,
     ) -> None:
-        """Classify a mini PC reboot as power outage or mini PC only reboot."""
-        is_outage = boot_router is not None and abs(boot_pc - boot_router) <= self.window
+        """Persist a classified mini PC event (outage or PC only reboot)."""
         last_seen = self.data.get("last_seen")
         event = {
-            "type": EVENT_OUTAGE if is_outage else EVENT_PC_REBOOT,
-            "detected_at": now.isoformat(),
+            "type": event_type,
+            "detected_at": detected_at or now.isoformat(),
             "boot_pc": _iso(boot_pc),
             "boot_router": _iso(boot_router),
             "start_estimate": _iso(last_seen),
             "duration_estimate_s": round(boot_pc - last_seen) if last_seen else None,
         }
         self._push_event(event)
-        if is_outage:
+        if event_type == EVENT_OUTAGE:
             self.data["outage_count"] += 1
             if boot_router is not None:
                 # Both devices booted together: consume the router boot too,
@@ -320,6 +413,7 @@ class OutageTracker:
                 self.data["last_boot_router"] = boot_router
         else:
             self.data["pc_reboot_count"] += 1
+        self.data["pending"] = None
         self.data["last_boot_pc"] = boot_pc
         self.data["last_seen"] = now.timestamp()
         await self._async_save()

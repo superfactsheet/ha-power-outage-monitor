@@ -48,7 +48,7 @@ class OutageProblemBinarySensor(BinarySensorEntity):
             identifiers={(DOMAIN, tracker.entry.entry_id)},
             name=tracker.entry.title,
             manufacturer="superfactsheet",
-            sw_version="1.2.1",
+            sw_version="1.3.0",
         )
         self._outage_until = 0.0
 
@@ -98,6 +98,7 @@ class OutageProblemBinarySensor(BinarySensorEntity):
             "total_coupures": self._tracker.data["outage_count"],
             "total_redemarrages_pc": self._tracker.data["pc_reboot_count"],
             "total_redemarrages_routeur": self._tracker.data["router_reboot_count"],
+            "evenement_en_attente": self._tracker.data.get("pending") is not None,
             "derniere_coupure": last_outage["detected_at"] if last_outage else None,
             "derniere_coupure_boot_pc": last_outage["boot_pc"] if last_outage else None,
             "derniere_coupure_boot_routeur": (
