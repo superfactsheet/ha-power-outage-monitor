@@ -1,0 +1,41 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Power Outage Monitor",
+        "description": "Surveille deux capteurs d'uptime (mini PC et routeur) pour distinguer les vraies coupures de courant des redémarrages du mini PC.",
+        "data": {
+          "name": "Nom",
+          "pc_sensor": "Capteur d'uptime du mini PC",
+          "router_sensor": "Capteur d'uptime du routeur",
+          "window_seconds": "Fenêtre de coupure de courant (secondes)",
+          "boot_delta_seconds": "Seuil de changement de boot (secondes)"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Cette paire de capteurs est déjà configurée."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "problem": {
+        "name": "Coupure de courant récente"
+      }
+    },
+    "sensor": {
+      "last_outage_start": {
+        "name": "Début de la dernière coupure"
+      },
+      "last_outage_duration": {
+        "name": "Durée de la dernière coupure"
+      },
+      "outage_count": {
+        "name": "Nombre de coupures de courant"
+      },
+      "pc_reboot_count": {
+        "name": "Nombre de redémarrages du mini PC"
+      }
+    }
+  }
+}
